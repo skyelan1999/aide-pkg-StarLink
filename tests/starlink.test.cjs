@@ -92,3 +92,43 @@ test('SSH snapshots bind remote identity and never read local paths',async()=>{
  const stale=async route=>route==='/api/workspace-config'?{workspace:{...w,host:'fixture-b'}}:request(route);
  await assert.rejects(snapshot({}, {},{workspaceRoot:''},stale),/身份/);
 });
+
+test('focused discovery reports true scan order without forwarding snippets in brief mode',()=>{
+ const g=graph();
+ g.nodes=[
+  {id:'Fb',kind:'file',name:'service-2.md',path:'repo/service-2.md',region:'workspace',get text(){throw Error('filename search read body');}},
+  {id:'Fa',kind:'file',name:'service-1.md',path:'repo/service-1.md',region:'workspace',get text(){throw Error('filename search read body');}},
+  {id:'C9',kind:'symbol',name:'private service',region:'ref'}
+ ];
+ const r=analyze('search',g,{query:'service',matchMode:'filename',detail:'brief'});
+ assert.deepEqual(r.results.map(x=>x.node.id),['Fa','Fb']);
+ assert.deepEqual(r.trace,{examined:2,regions:[{region:'workspace',examined:2}],hits:['Fb','Fa']});
+ const page=analyze('search',g,{query:'service',matchMode:'filename',detail:'brief',limit:1,offset:1,revision:'r1'});
+ assert.deepEqual(page.trace.hits,['Fb']);assert.equal(page.page.nextOffset,null);assert.equal(page.trace.cached,true);
+ assert.throws(()=>analyze('search',g,{query:'service',offset:1,revision:'changed'}),/版本/);
+ const fields=graph();
+ fields.nodes[0].outline={entries:[{kind:'heading',line:452,text:'retry_budget'}]};
+ const hit=analyze('search',fields,{query:'retry_budget',matchMode:'content',detail:'brief'}).results[0];
+ assert.deepEqual(hit.match,{kind:'heading',line:452});assert.equal(hit.excerpt,undefined);
+ assert.equal(analyze('search',fields,{query:'PluginCall',matchMode:'symbol',detail:'brief'}).results[0].node.id,'C2');
+ const body=analyze('search',fields,{query:'ignore',matchMode:'content',detail:'brief'}).results[0];
+ assert.deepEqual(body.match,{kind:'text',line:2});assert.equal(body.excerpt,undefined);
+});
+
+test('long shortest paths page by revision with shared endpoints and no fixed hop limit',()=>{
+ const g=graph();g.nodes=Array.from({length:131},(_,i)=>({id:'F'+i,kind:'file'}));g.edges=g.nodes.slice(1).map((n,i)=>({from:'F'+i,to:n.id,kind:'mention'}));
+ const args={from:'F0',to:'F130'};
+ let offset=0;const joined=[];
+ for(let i=0;i<3;i++){
+  const r=analyze('path',g,{...args,offset,...(offset?{revision:'r1'}:{})});
+  assert.equal(r.found,true);assert.equal(r.playback.hops,130);
+  assert.equal(r.nodes[0].id,'F'+offset);
+  joined.push(...r.steps);
+  offset=r.page.nextOffset;
+ }
+ assert.equal(offset,null);assert.equal(joined.length,130);
+ assert.equal(joined[129].edge.to,'F130');
+ assert.equal(analyze('path',g,{...args,maxDepth:24}).depthLimited,true);
+ assert.equal(analyze('path',g,{...args,maxDepth:130}).found,true);
+ assert.throws(()=>analyze('path',g,{...args,offset:64}),/版本/);
+});
