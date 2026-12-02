@@ -66,7 +66,7 @@ test('every graph request opts into AI scope and visibility changes discard cach
  const base=requestFixture(),routes=[];let hidden=false;
  const request=async route=>{
   routes.push(route);
-  if(route.includes('/knowledge-map/'))assert.match(route,/\?scope=ai&code=[01]/);
+  if(route.includes('/knowledge-map/'))assert.match(route,/\?scope=ai&(?:background=1&)?code=[01]/);
   if(route.includes('/identity'))return {scope:'ai',workspace:WORKSPACE,epoch:'1',policy:hidden?'ai-hidden':'ai-visible'};
   if(route.includes('/updates'))return hidden?{...graph(),revision:'hidden',nodes:[],edges:[]}:graph();
   return base(route);

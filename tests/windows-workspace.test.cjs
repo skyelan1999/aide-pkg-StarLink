@@ -14,7 +14,7 @@ function fixture(hostLocal, workspace, options={}) {
     if(route==='/api/config')return {hostLocal};
     if(route==='/api/workspace-config')return {workspace:{mode:'local',path:workspace,host:''}};
     if(route.startsWith('/api/knowledge-map/identity?scope=ai&code='))return {scope:'ai',workspace:options.badIdentity?'wrong':workspaceID,epoch:'1',policy:'p'};
-    if(route.startsWith('/api/knowledge-map/updates?scope=ai&code=')){
+    if(route.startsWith('/api/knowledge-map/updates?scope=ai&background=1&code=')){
       state.updates++;
       return {scope:'ai',workspace:workspaceID,revision:'r1',reset:true,nodes:[{id:'F1',kind:'file',name:'launch.py',path:'launch.py'}],edges:[],sources:[],warnings:[]};
     }

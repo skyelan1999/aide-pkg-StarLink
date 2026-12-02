@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
+const {setTimeout: delay} = require('node:timers/promises');
 const agent = new https.Agent({keepAlive:true, maxSockets:1});
 // Unicode 17.0 default full folding (C + F); generated from unicode/CaseFolding-17.0.0.txt.
 // UNICODE LICENSE V3
@@ -87,16 +88,16 @@ function transport(settings = {}) {
     ca = fs.readFileSync(path.join(data, 'certs/cert.pem'));
   } catch (_) { throw Error('无法读取本机 Aide 令牌或证书，请检查 dataDir；不要将令牌填入聊天或插件设置'); }
   if (token.length < 32 || /[\r\n]/.test(token)) throw Error('本机 Aide 访问令牌格式无效');
-  const allowed = new Set(['/api/lock-state', '/api/config', '/api/workspace-config', ...['identity','updates'].flatMap(name => [0,1].map(code => '/api/knowledge-map/' + name + '?scope=ai&code=' + code))]);
+  const allowed = new Set(['/api/lock-state', '/api/config', '/api/workspace-config', ...[0,1].map(code => '/api/knowledge-map/identity?scope=ai&code=' + code)]);
   return endpoint => new Promise((resolve, reject) => {
-    if (!allowed.has(endpoint) && !/^\/api\/knowledge-map\/updates\?scope=ai&code=[01]&cursor=[A-Za-z0-9_-]{1,128}$/.test(endpoint)) return reject(Error('接口不在 StarLink 只读允许列表中'));
+    if (!allowed.has(endpoint) && !/^\/api\/knowledge-map\/updates\?scope=ai&background=1&code=[01](?:&cursor=[A-Za-z0-9_-]{1,128})?$/.test(endpoint)) return reject(Error('接口不在 StarLink 只读允许列表中'));
     const req = https.request({hostname: '127.0.0.1', servername: 'localhost', port, path: endpoint,
       method: 'GET', ca, agent, rejectUnauthorized: true, headers: {Authorization: 'Bearer ' + token, Accept: 'application/json'}}, res => {
       const chunks = []; let size = 0;
       res.on('data', b => { size += b.length; if (size > 96 * 1024 * 1024) { res.destroy(); reject(Error('星图响应超过 96 MiB，请缩小 Aide 索引范围')); } else chunks.push(b); });
       res.on('error', () => reject(Error('本机星图响应中断')));
       res.on('end', () => {
-        if (res.statusCode !== 200) return reject(Error('Aide 接口返回 HTTP ' + res.statusCode + '；请确认宿主已解锁、版本兼容且索引可用'));
+        if (res.statusCode !== 200) return reject(Object.assign(Error('Aide 接口返回 HTTP ' + res.statusCode + '；请确认宿主已解锁、版本兼容且索引可用'), {status:res.statusCode}));
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (_) { reject(Error('Aide 返回了无效 JSON')); }
       });
     });
@@ -168,21 +169,46 @@ async function snapshot(settings, args, api, request = transport(settings), cach
   const compatible = cached && sameIdentity(cached.identity,before) && cached.lockGen === beforeLock.gen;
   if (cache && !compatible && cached) cache.clear();
   const cursor = compatible && /^[A-Za-z0-9_-]{1,128}$/.test(cached.graph.revision) ? '&cursor=' + cached.graph.revision : '';
-  const graph = args._statusOnly ? null : await request('/api/knowledge-map/updates?scope=ai&code=' + Number(code) + cursor);
-  const after = await request('/api/knowledge-map/identity?scope=ai&code=' + Number(code));
-  const afterLock = await request('/api/lock-state');
-  if (after.scope!=='ai' || (graph && graph.scope!=='ai') || !sameIdentity(before, after) || (graph && graph.workspace !== before.workspace) || afterLock.locked !== false || beforeLock.gen !== afterLock.gen) throw Error('查询期间工作区、索引策略或锁定状态发生变化，结果已丢弃');
+  const unchanged = async () => {
+    const current = await request('/api/knowledge-map/identity?scope=ai&code=' + Number(code));
+    const lock = await request('/api/lock-state');
+    if (current.scope!=='ai' || !sameIdentity(before,current) || lock.locked!==false || beforeLock.gen!==lock.gen) throw Error('查询期间工作区、索引策略或锁定状态发生变化，结果已丢弃');
+    return current;
+  };
+  let graph = null;
+  if (!args._statusOnly) {
+    // Ask the existing host scanner to continue after a cold 503 or a partial
+    // response, even if no visual map is open. The endpoint remains AI-scoped.
+    const endpoint = '/api/knowledge-map/updates?scope=ai&background=1&code=' + Number(code) + cursor;
+    try { graph = await request(endpoint); }
+    catch (error) {
+      if (error?.status !== 503) throw error;
+      await delay(1200);
+      await unchanged();
+      try { graph = await request(endpoint); }
+      catch (retry) {
+        if (retry?.status !== 503) throw retry;
+        await unchanged();
+        throw Error('当前工作区的'+(code?'代码':'资料')+'星图快照暂不可用（HTTP 503）；宿主支持时会在后台继续索引。请稍后重试同一工作区；这不代表索引为空或损坏。');
+      }
+    }
+  }
+  const after = await unchanged();
+  if (graph && (graph.scope!=='ai' || graph.workspace!==before.workspace)) throw Error('查询期间工作区、索引策略或锁定状态发生变化，结果已丢弃');
   if (!graph) return {workspace:after.workspace, revision:'identity:' + after.epoch, identity:after, codeMode:code, sources:[], nodes:[], edges:[], warnings:[], statusOnly:true};
+  // Go can encode nil node/edge slices as null on a full reset. It is a
+  // legitimate empty graph (e.g., all source nodes hidden from the AI scope).
+  if (graph.reset===true) graph = {...graph,nodes:graph.nodes===null?[]:graph.nodes,edges:graph.edges===null?[]:graph.edges};
   if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges) || typeof graph.revision !== 'string' || typeof graph.reset !== 'boolean') throw Error('星图快照格式不兼容，请升级 Aide');
   if (!cache) {
     if (!graph.reset) throw Error('没有可用的增量基线，请重新读取快照');
     return {...graph, identity: after, codeMode: code};
   }
   const entry = mergeSnapshot(compatible ? cached : null, graph);
-  entry.identity = after; entry.lockGen = afterLock.gen;
+  entry.identity = after; entry.lockGen = beforeLock.gen;
   entry.graph.identity = after; entry.graph.codeMode = code;
   cache.entries.delete(code);
-  for (const [mode, old] of cache.entries) if (!sameIdentity(old.identity,after) || old.lockGen !== afterLock.gen) cache.entries.delete(mode);
+  for (const [mode, old] of cache.entries) if (!sameIdentity(old.identity,after) || old.lockGen !== beforeLock.gen) cache.entries.delete(mode);
   while ([...cache.entries.values()].reduce((sum,x)=>sum+x.bytes,entry.bytes)>MAX_CACHE_BYTES && cache.entries.size) cache.entries.delete(cache.entries.keys().next().value);
   cache.entries.set(code,entry);
   return entry.graph;
@@ -276,7 +302,7 @@ const makePage = (offset, length, total) => ({
 const modelSearchHint = '跨文件定位入口、文件、符号或关系时先查 StarLink；用少量候选和行号指导精读。已知文件直接读；查精确字面量、正则、未索引内容或需要完整覆盖时，改用范围明确的代码搜索。不要重复没有进展的调用。';
 function analyze(action, g, args = {}) {
   const meta = metadata(g);
-  if (action === 'status') return {...meta,available:true,snapshotLoaded:!g.statusOnly,...(g.statusOnly?{partial:null,note:'星图接口与工作区身份可用；尚未加载索引快照，覆盖范围未知。'+NOTE}:{nodeCount:g.nodes.length,edgeCount:g.edges.length})};
+  if (action === 'status') return {...meta,available:true,snapshotLoaded:!g.statusOnly,...(g.statusOnly?{partial:null,note:'星图接口与工作区身份可用；状态检查不读取索引快照，覆盖范围未知。'+NOTE}:{nodeCount:g.nodes.length,edgeCount:g.edges.length})};
   if (action === 'summary') return {...meta,...summarize(g)};
   if (action === 'search') {
     const q = fold(textArg(args.query,'查询',300)), terms = q.split(/\s+/u);
