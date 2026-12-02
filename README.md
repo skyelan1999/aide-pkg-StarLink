@@ -26,7 +26,7 @@ StarLink 0.1.9 的只读查询需要 Aide `0.1.19.0 RC1` 或更新且支持 AI �
 
 设置仅包含 `includeCode`、容器内部 `port`、运行数据 `dataDir`。宿主浏览器端口 9999 不是容器内部端口。非默认目录可调整 `dataDir`，证书校验保持开启，连接地址固定为回环，不能配置远程 Aide。
 
-支持 Docker 标准 `/workspace`、`/context`、`/local` 映射、`hostLocal` 下可确认的 POSIX 路径，已绑定到 `/local` 的 Windows 盘符绝对路径，以及与宿主验证身份一致的 SSH 工作区。Windows 路径必须在宿主配置的 `AIDE_LOCAL_ROOT` 内，且解析出的容器目录必须与工具绑定的工作区实际根一致。未能验证的本机路径映射会明确拒绝，不会回退到其他工作区。
+支持 Docker 标准 `/workspace`、`/context`、`/local` 映射、`hostLocal` 下可确认的 POSIX 路径，已绑定到 `/local` 的 Windows 盘符绝对路径，以及与宿主验证身份一致的 SSH 工作区。标准映射下的 Windows 路径必须在宿主配置的 `AIDE_LOCAL_ROOT` 内。通过 Aide 添加并已生效的额外本机目录（`/mounts/<id>`）也可作为搜索工作区，包括单独盘符和 POSIX 外置目录。两种情况下解析出的容器目录都必须与工具绑定的实际工作区根一致。未能验证的本机路径映射会明确拒绝，不会回退到其他工作区。
 
 ## 快照检索性能
 
