@@ -2,7 +2,9 @@
 from pathlib import Path
 import hashlib,json,subprocess,zipfile
 root=Path(__file__).resolve().parents[1]
-subprocess.run(['node','--test','tests/starlink.test.cjs'],cwd=root,check=True)
+tests=sorted(str(p.relative_to(root)) for p in (root/'tests').glob('*.test.cjs'))
+assert tests
+subprocess.run(['node','--test',*tests],cwd=root,check=True)
 subprocess.run(['node','--check',str(root/'index.js')],check=True)
 manifest=json.loads((root/'manifest.json').read_text())
 assert manifest['id']=='starlink' and manifest['version']==json.loads((root/'package.json').read_text())['version']
