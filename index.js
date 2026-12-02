@@ -107,6 +107,19 @@ function transport(settings = {}) {
   });
 }
 function sameIdentity(a, b) { return a.workspace === b.workspace && a.epoch === b.epoch && a.policy === b.policy; }
+// Aide's standard Docker bind maps the configured Windows host root to /local.
+// The drive is not a mount name. Use Windows path semantics even inside Linux.
+const windowsDriveRooted = /^[a-z]:[\\/]/i;
+function windowsWorkspaceRelative(hostRoot, workspace) {
+  const valid = p => typeof p === 'string' && windowsDriveRooted.test(p) &&
+    !/[\x00-\x1f|:]/.test(p.slice(2)) && !p.slice(2).split(/[\\/]+/).includes('..');
+  if (!valid(hostRoot) || !valid(workspace)) throw Error('无法确认 Windows 本机工作区映射');
+  const relative = path.win32.relative(hostRoot, workspace).split('\\').join('/');
+  if (relative === '..' || relative.startsWith('../') || path.win32.isAbsolute(relative)) {
+    throw Error('Windows 工作区路径不在宿主映射范围内');
+  }
+  return relative;
+}
 function assertWorkspace(api, identity, config, workspaceConfig) {
   const w = workspaceConfig.workspace;
   if (!w || !['local','ssh'].includes(w.mode) || typeof api.workspaceRoot !== 'string') throw Error('无法确认调用的工作区身份');
@@ -119,9 +132,12 @@ function assertWorkspace(api, identity, config, workspaceConfig) {
   }
   if (!api.workspaceRoot) throw Error('本地工作区调用缺少文件根');
   const raw = w.path || '/workspace';
-  if (typeof raw !== 'string' || raw.includes('|') || raw.startsWith('~/') || /^[a-z]:/i.test(raw)) throw Error('此工作区路径映射尚不支持，请使用 Aide 的 /workspace 或 /local 路径');
+  if (typeof raw !== 'string' || raw.includes('|') || raw.startsWith('~/')) throw Error('此工作区路径映射尚不支持，请使用 Aide 的 /workspace 或 /local 路径');
   let expected;
-  if (['/workspace', '/context', '/local'].some(r => raw === r || raw.startsWith(r + '/'))) expected = raw;
+  const windows = /^[a-z]:/i.test(raw);
+  if (windows) expected = path.posix.join('/local', windowsWorkspaceRelative(config.hostLocal, raw));
+  else if (raw.startsWith('\\')) throw Error('此工作区路径映射尚不支持，请使用 Aide 的 /workspace 或 /local 路径');
+  else if (['/workspace', '/context', '/local'].some(r => raw === r || raw.startsWith(r + '/'))) expected = raw;
   else if (!path.isAbsolute(raw)) expected = path.resolve('/workspace', raw);
   else {
     if (typeof config.hostLocal !== 'string' || !path.isAbsolute(config.hostLocal)) throw Error('无法确认本机工作区映射');
@@ -130,7 +146,12 @@ function assertWorkspace(api, identity, config, workspaceConfig) {
     expected = path.join('/local', rel);
   }
   try {
-    if (fs.realpathSync(expected) !== fs.realpathSync(api.workspaceRoot)) throw Error('mismatch');
+    const resolved = fs.realpathSync(expected);
+    if (windows) {
+      const relative = path.posix.relative(fs.realpathSync('/local'), resolved);
+      if (relative === '..' || relative.startsWith('../') || path.posix.isAbsolute(relative)) throw Error('outside bind');
+    }
+    if (resolved !== fs.realpathSync(api.workspaceRoot)) throw Error('mismatch');
   } catch (_) { throw Error('调用绑定的工作区与当前星图不一致，请回到原工作区或重新发起任务'); }
 }
 async function snapshot(settings, args, api, request = transport(settings), cache) {
