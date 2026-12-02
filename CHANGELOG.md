@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9 — Cold index recovery
+
+- StarLink 数据查询可让支持后台续扫的 Aide 宿主继续处理当前 AI 可见索引，无需打开独立星图页面。
+- 首次 HTTP 503 时重新验证工作区、锁定状态、可见策略后重试同一模式一次；有剩余批次时保留部分覆盖说明，不根据轻量状态检查判定索引为空。
+- 兼容宿主合法的空快照表示，保留 Windows 盘符、SSH 工作区身份和 AI 范围限制；不改变工作台背景或用户权限。
+
+
 ## 0.1.8 — Windows workspace compatibility
 
 - Windows 盘符工作区位于 Aide 的本机目录根，且映射到宿主已确认的标准 `/local` 路径时，StarLink 对话工具可读取对应 AI 可见索引。
