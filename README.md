@@ -4,7 +4,7 @@
 
 ## 安装与使用
 
-1. 在 Aide 插件市场安装 StarLink，或上传 Release 中的 `aide-pkg-StarLink-v0.1.6.zip`，启用插件。
+1. 在 Aide 插件市场安装 StarLink，或上传 Release 中的 `aide-pkg-StarLink-v0.1.7.zip`，启用插件。
 2. 确认插件守护进程为运行状态；从旧版升级会启动常驻进程，首次安装若未自动启动，可在 Aide 插件管理的守护进程控制中启动 StarLink。
 3. 对 Aide 说：“用 StarLink 汇总当前星图分析结果”“用 StarLink 搜索 workflow”“查看节点 C… 的入站关系”。
 
@@ -16,17 +16,17 @@
 | `starlink_node` | 节点位置、索引摘要、入站/出站关系及证据 |
 | `starlink_path` | 两节点最短证据路径，默认有向且排除目录包含关系 |
 
-查询参数 `code` 可覆盖默认代码分析模式。搜索默认 20 条、最多 100 条；节点关系默认 30 条、最多 100 条。路径默认最大 8 跳、可设 1–24 跳；`undirected` 允许逆向追溯，`includeStructure` 包含目录关系。反向追溯不会改变证据的原始箭头。
+查询参数 `code` 可覆盖默认代码分析模式。搜索每页默认 20 条、最多 100 条；节点关系默认 30 条、最多 100 条。路径不再硬限跳数，默认遍历当前索引；如需主动限制可设 `maxDepth`。路径每页最多 64 跳，同一 `revision` 用 `page.nextOffset` 接续；相邻页共享一个节点。`undirected` 允许逆向追溯，`includeStructure` 包含目录关系。反向追溯不会改变证据的原始箭头。
 
 ## 兼容与权限
 
-基础查询兼容 Aide `0.1.17.1 RC1`；新增标题与函数声明检索需要 Aide `0.1.17.2 RC1` 提供结构索引。不包含独立分析器，也不发起模型调用或向外部服务上传资料。
+StarLink 0.1.7 的只读查询需要 Aide `0.1.19.0 RC1` 或更新且支持 AI 可见范围索引的宿主。文件名、符号和索引正文简报、分页及证据路径可以通过工具使用；回放搜索旅程和超长路径需要包含相应功能的新版 Aide 工作台。更新 Aide 不会自动替换已经安装的 StarLink。不包含独立分析器，也不发起模型调用或向外部服务上传资料。
 
 这是可信 Node.js 插件，默认在 Aide Docker 容器内执行。后端从 `/data/auth/access-token` 读取本机 Aide 令牌，以 `/data/certs/cert.pem` 校验 HTTPS，仅访问 `127.0.0.1:8080` 的固定只读接口。令牌保留在进程内，不传给模型或日志。**不要把令牌填到插件设置或聊天中。** 插件遵守调用前后工作区身份、策略代际和锁屏代际核对；五个工具通过 Aide 现有模型工具调用入口执行。
 
 设置仅包含 `includeCode`、容器内部 `port`、运行数据 `dataDir`。宿主浏览器端口 9999 不是容器内部端口。非默认目录可调整 `dataDir`，证书校验保持开启，连接地址固定为回环，不能配置远程 Aide。
 
-首版支持 Docker 标准 `/workspace`、`/context`、`/local` 映射及 `hostLocal` 下可确认的 POSIX 路径。SSH 工作区、`~/` 和 Windows 盘符路径会明确拒绝；不会回退到其他工作区。
+支持 Docker 标准 `/workspace`、`/context`、`/local` 映射、`hostLocal` 下可确认的 POSIX 路径，以及与宿主验证身份一致的 SSH 工作区。未能验证的本机路径映射会明确拒绝，不会回退到其他工作区。
 
 ## 快照检索性能
 
@@ -81,3 +81,10 @@ See [current source verification](docs/reviews/2026-11-12-unicode-visibility.md)
 ### SSH 工作区（0.1.6）
 
 SSH 调用读取当前宿主中与所选远端工作区身份一致的 AI 可见范围星图。插件不接收 SSH 密钥，不扫描本机 `/workspace`，也不创建自己的 SSH 连接。工作区身份、锁定代次、可见性策略或索引状态在查询期间变化时丢弃结果；旧宿主缺少 AI scope 确认时仍拒绝。主机代码索引本身的扫描范围与完整性限制继续适用。需要 Aide 0.1.19.0 RC1；通过市场或手动导入升级已安装插件。
+
+
+### 搜索范围、使用建议和回放
+
+- 跨项目文件定位入口、文件名、符号或关系，先用 `starlink_search`，建议 `detail:"brief", limit:8`。查文件名用 `matchMode:"filename", code:false`，不扫描正文；查索引符号用 `matchMode:"symbol", code:true`；查已索引标题及正文片段可用 `matchMode:"content"`。已知文件直接读取；精确字面量、正则、未入索引内容和完整覆盖仍使用范围明确的代码搜索（如 `rg`）。
+- 搜索的 `trace` 记录实际检查数、分区计数与当前页命中节点的发现顺序。发现顺序不是排序后的结果名次，也不是图上的相邻边。复用同版本同一搜索的排名结果会标注 `cached:true`。不输出未命中节点名称。
+- 获得下一页时传原查询和筛选参数，以及 `offset:page.nextOffset` 和原 `revision`；变化后重查，避免跨版本拼接。兼容旧 Aide；工作台动画所显示的页和后续工具访问由新版宿主接续。
