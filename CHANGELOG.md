@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 — 2026-12-02
+
+- 提供文件名、符号和索引内容专用搜索及精简结果，按索引修订复用查询。
+- 搜索记录实际检查量及当页命中的发现顺序，不把独立命中连成证据路径。
+- 移除路径全局 24 跳上限；逐页最多返回 64 跳，用相同索引修订继续。
+- 查询需 Aide 0.1.19.0 RC1 或更新的 AI 范围索引宿主；旅程回放和长路径显示另需相应新版 Aide 工作台。
+
 ## 0.1.6 — 2026-11-12
 
 - Use Unicode 17 default full case folding plus canonical normalization, preserving original excerpt positions (#804/#805 in Aide).

@@ -4,7 +4,7 @@
 
 ## 安装与使用
 
-1. 在 Aide 插件市场安装 StarLink，或上传 Release 中的 `aide-pkg-StarLink-v0.1.6.zip`，启用插件。
+1. 在 Aide 插件市场安装 StarLink，或上传 Release 中的 `aide-pkg-StarLink-v0.1.7.zip`，启用插件。
 2. 确认插件守护进程为运行状态；从旧版升级会启动常驻进程，首次安装若未自动启动，可在 Aide 插件管理的守护进程控制中启动 StarLink。
 3. 对 Aide 说：“用 StarLink 汇总当前星图分析结果”“用 StarLink 搜索 workflow”“查看节点 C… 的入站关系”。
 
@@ -20,13 +20,13 @@
 
 ## 兼容与权限
 
-基础查询兼容 Aide `0.1.17.1 RC1`；新增标题与函数声明检索需要 Aide `0.1.17.2 RC1` 提供结构索引。不包含独立分析器，也不发起模型调用或向外部服务上传资料。
+StarLink 0.1.7 的只读查询需要 Aide `0.1.19.0 RC1` 或更新且支持 AI 可见范围索引的宿主。文件名、符号和索引正文简报、分页及证据路径可以通过工具使用；回放搜索旅程和超长路径需要包含相应功能的新版 Aide 工作台。更新 Aide 不会自动替换已经安装的 StarLink。不包含独立分析器，也不发起模型调用或向外部服务上传资料。
 
 这是可信 Node.js 插件，默认在 Aide Docker 容器内执行。后端从 `/data/auth/access-token` 读取本机 Aide 令牌，以 `/data/certs/cert.pem` 校验 HTTPS，仅访问 `127.0.0.1:8080` 的固定只读接口。令牌保留在进程内，不传给模型或日志。**不要把令牌填到插件设置或聊天中。** 插件遵守调用前后工作区身份、策略代际和锁屏代际核对；五个工具通过 Aide 现有模型工具调用入口执行。
 
 设置仅包含 `includeCode`、容器内部 `port`、运行数据 `dataDir`。宿主浏览器端口 9999 不是容器内部端口。非默认目录可调整 `dataDir`，证书校验保持开启，连接地址固定为回环，不能配置远程 Aide。
 
-首版支持 Docker 标准 `/workspace`、`/context`、`/local` 映射及 `hostLocal` 下可确认的 POSIX 路径。SSH 工作区、`~/` 和 Windows 盘符路径会明确拒绝；不会回退到其他工作区。
+支持 Docker 标准 `/workspace`、`/context`、`/local` 映射、`hostLocal` 下可确认的 POSIX 路径，以及与宿主验证身份一致的 SSH 工作区。未能验证的本机路径映射会明确拒绝，不会回退到其他工作区。
 
 ## 快照检索性能
 
