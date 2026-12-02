@@ -78,6 +78,10 @@ Version 0.1.6 uses Unicode 17.0 default full case folding and canonical normaliz
 See [current source verification](docs/reviews/2026-11-12-unicode-visibility.md). Requires Aide 0.1.19.0 RC1 or newer. Update the host before installing this package; old hosts fail explicitly. Previous releases remain available, and host updates do not replace an installed plugin.
 
 
+### 首次读取与后台索引
+
+`starlink_status` 只验证身份与连接，不读取索引；`snapshotLoaded:false` 不能说明索引未建立。搜索与关系查询按当前 AI 可见范围请求宿主后台续扫，不要求打开独立星图。文档和代码是独立快照，默认查询代码视图（可显式传 `code:false` 查询资料）。首次 503 会在同一模式下重新验证工作区、可见策略及锁定状态后重试一次，仍繁忙则明确提示稍后重试；不会改读手动视图或跨工作区。
+
 ### SSH 工作区（0.1.6）
 
 SSH 调用读取当前宿主中与所选远端工作区身份一致的 AI 可见范围星图。插件不接收 SSH 密钥，不扫描本机 `/workspace`，也不创建自己的 SSH 连接。工作区身份、锁定代次、可见性策略或索引状态在查询期间变化时丢弃结果；旧宿主缺少 AI scope 确认时仍拒绝。主机代码索引本身的扫描范围与完整性限制继续适用。需要 Aide 0.1.19.0 RC1；通过市场或手动导入升级已安装插件。
