@@ -88,7 +88,7 @@ function transport(settings = {}) {
     ca = fs.readFileSync(path.join(data, 'certs/cert.pem'));
   } catch (_) { throw Error('无法读取本机 Aide 令牌或证书，请检查 dataDir；不要将令牌填入聊天或插件设置'); }
   if (token.length < 32 || /[\r\n]/.test(token)) throw Error('本机 Aide 访问令牌格式无效');
-  const allowed = new Set(['/api/lock-state', '/api/config', '/api/workspace-config', ...[0,1].map(code => '/api/knowledge-map/identity?scope=ai&code=' + code)]);
+  const allowed = new Set(['/api/lock-state', '/api/config', '/api/workspace-config', '/api/local-mounts', ...[0,1].map(code => '/api/knowledge-map/identity?scope=ai&code=' + code)]);
   return endpoint => new Promise((resolve, reject) => {
     if (!allowed.has(endpoint) && !/^\/api\/knowledge-map\/updates\?scope=ai&background=1&code=[01](?:&cursor=[A-Za-z0-9_-]{1,128})?$/.test(endpoint)) return reject(Error('接口不在 StarLink 只读允许列表中'));
     const req = https.request({hostname: '127.0.0.1', servername: 'localhost', port, path: endpoint,
@@ -121,7 +121,32 @@ function windowsWorkspaceRelative(hostRoot, workspace) {
   }
   return relative;
 }
-function assertWorkspace(api, identity, config, workspaceConfig) {
+function mountedWorkspace(raw, bound, mounts) {
+  const match = /^\/mounts\/([a-z][a-z0-9-]{0,39})(?:\/|$)/.exec(bound);
+  const entries = mounts?.active?.entries;
+  if (!match || mounts?.active?.version !== 1 || !Array.isArray(entries)) throw Error('无法验证当前 Aide 本机挂载');
+  const matching = entries.filter(e => e?.id === match[1]);
+  const e = matching[0];
+  if (matching.length !== 1 || e.error || typeof e.path !== 'string') throw Error('当前 Aide 本机挂载未生效或不可用');
+  const root = '/mounts/' + e.id;
+  const mountWindows = windowsDriveRooted.test(e.path);
+  if (!mountWindows && (!e.path.startsWith('/') || e.path.startsWith('//'))) throw Error('无法验证当前 Aide 本机挂载路径');
+  // Match whole components, like Aide's mount resolver. Comparing a prefix alone
+  // would equate e.g. Projects and Projects-old, or spill across Windows drives.
+  const equalFold = (a,b) => new RegExp('^' + a.replace(/[.*+?^$${}()|[\]\\]/g, '\\$&') + '$', 'iu').test(b);
+  const source = raw.replaceAll('\\','/');
+  const prefixes = [e.path.replaceAll('\\','/').replace(/\/+$/, ''), root];
+  for (const [index, prefix] of prefixes.entries()) {
+    const b = prefix.split('/'), p = source.split('/');
+    if (p.length < b.length || p.some(part => part === '..')) continue;
+    if (!b.every((part,i) => index === 0 && mountWindows ? equalFold(part,p[i]) : part === p[i])) continue;
+    const suffix = p.slice(b.length);
+    if (suffix.some(part => /[\x00-\x1f:|]/.test(part))) continue;
+    return {root, expected:path.posix.join(root, suffix.join('/'))};
+  }
+  throw Error('工作区路径与当前 Aide 本机挂载不匹配');
+}
+async function assertWorkspace(api, identity, config, workspaceConfig, request) {
   const w = workspaceConfig.workspace;
   if (!w || !['local','ssh'].includes(w.mode) || typeof api.workspaceRoot !== 'string') throw Error('无法确认调用的工作区身份');
   const workspaceID = [w.mode, w.path, w.host].join('|');
@@ -136,7 +161,12 @@ function assertWorkspace(api, identity, config, workspaceConfig) {
   if (typeof raw !== 'string' || raw.includes('|') || raw.startsWith('~/')) throw Error('此工作区路径映射尚不支持，请使用 Aide 的 /workspace 或 /local 路径');
   let expected;
   const windows = /^[a-z]:/i.test(raw);
-  if (windows) expected = path.posix.join('/local', windowsWorkspaceRelative(config.hostLocal, raw));
+  let bindRoot = windows ? '/local' : '';
+  if (api.workspaceRoot.startsWith('/mounts/')) {
+    const mount = mountedWorkspace(raw, api.workspaceRoot, await request('/api/local-mounts'));
+    expected = mount.expected;
+    bindRoot = mount.root;
+  } else if (windows) expected = path.posix.join('/local', windowsWorkspaceRelative(config.hostLocal, raw));
   else if (raw.startsWith('\\')) throw Error('此工作区路径映射尚不支持，请使用 Aide 的 /workspace 或 /local 路径');
   else if (['/workspace', '/context', '/local'].some(r => raw === r || raw.startsWith(r + '/'))) expected = raw;
   else if (!path.isAbsolute(raw)) expected = path.resolve('/workspace', raw);
@@ -148,8 +178,8 @@ function assertWorkspace(api, identity, config, workspaceConfig) {
   }
   try {
     const resolved = fs.realpathSync(expected);
-    if (windows) {
-      const relative = path.posix.relative(fs.realpathSync('/local'), resolved);
+    if (bindRoot) {
+      const relative = path.posix.relative(fs.realpathSync(bindRoot), resolved);
       if (relative === '..' || relative.startsWith('../') || path.posix.isAbsolute(relative)) throw Error('outside bind');
     }
     if (resolved !== fs.realpathSync(api.workspaceRoot)) throw Error('mismatch');
@@ -164,7 +194,7 @@ async function snapshot(settings, args, api, request = transport(settings), cach
   if(before.scope!=='ai')throw Error('Aide 尚不支持 AI 可见范围星图；请先升级宿主');
   const config = await request('/api/config');
   const workspaceConfig = await request('/api/workspace-config');
-  assertWorkspace(api, before, config, workspaceConfig);
+  await assertWorkspace(api, before, config, workspaceConfig, request);
   const cached = !args._statusOnly && cache?.entries.get(code);
   const compatible = cached && sameIdentity(cached.identity,before) && cached.lockGen === beforeLock.gen;
   if (cache && !compatible && cached) cache.clear();
