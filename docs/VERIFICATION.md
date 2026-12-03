@@ -4,7 +4,7 @@
 
 - 用真实 Linux Docker Aide 27433695 验证 Windows 风格的宿主路径 `E:/Projects/repo`：启动时激活合成 `starlink-archive` 挂载，经工作区配置 API 选中它，经生产 ZIP 安装入口和 Node IPC 运行 `starlink_search`。同一文件宿主图已经索引，正式 v0.1.9 拒绝该挂载；修复候选返回 `mount-marker.md`。
 - Node 回归覆盖 Windows 盘符和目录大小写、POSIX 目录、容器别名、挂载根，以及期望配置未生效、挂载不可用、目录前缀碰撞、目录逃逸和陈旧绑定均在读取图前失败。
-- 未使用真实项目、模型额度或 Windows 设备；Linux 中的 Windows 风格路径验证不是 Windows Docker Desktop 实机验收。
+- 候选提交 `072fae6` 已在 Windows Docker Desktop 的隔离 Aide 实例验证：只读挂载真实 C: 盘测试目录，经插件 ZIP 安装、Node IPC 和宿主索引查询准确命中测试文件。未使用实际项目文件或模型额度。
 
 ## 无独立页面的冷索引回归
 

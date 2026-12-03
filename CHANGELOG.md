@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10 — Active local mount workspaces
+
+- 支持在 Aide 的额外本机挂载工作区内查询，只使用当前生效的宿主映射和 AI 可见索引。
+- 对 Windows 盘符和路径按组件匹配；不使用未生效、歧义、过期或越界的挂载。
+
 ## 0.1.9 — Cold index recovery
 
 - StarLink 数据查询可让支持后台续扫的 Aide 宿主继续处理当前 AI 可见索引，无需打开独立星图页面。
